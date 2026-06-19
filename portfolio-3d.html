@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Portfolio 3D — Atelier</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Italiana&family=DM+Mono:wght@300;400&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+
+:root{
+  --bg:#060608;
+  --ink:#EAE6DF;
+  --ink-dim:#2E2C2A;
+  --ink-mid:#6B6660;
+  --gold:#B8A88A;
+}
+
+html,body{
+  width:100%;height:100%;
+  overflow:hidden;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:'DM Mono',monospace;
+  -webkit-font-smoothing:antialiased;
+  touch-action:none;
+}
+
+/* grain */
+body::after{
+  content:'';
+  position:fixed;inset:0;
+  background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+  background-size:180px 180px;
+  pointer-events:none;
+  z-index:9000;
+}
+
+/* cursor */
+#cur{
+  position:fixed;top:0;left:0;
+  width:10px;height:10px;
+  background:var(--gold);
+  border-radius:50%;
+  pointer-events:none;
+  z-index:9999;
+  will-change:transform;
+  transform:translate(-50%,-50%);
+  mix-blend-mode:screen;
+  transition:width .22s,height .22s,background .22s,border-radius .22s;
+}
+#cur.is-drag{
+  width:56px;height:56px;
+  background:rgba(184,168,138,.08);
+  border:1px solid rgba(184,168,138,.35);
+  mix-blend-mode:normal;
+}
+#cur-lbl{
+  position:absolute;inset:0;
+  display:flex;align-items:center;justify-content:center;
+  font-size:7px;letter-spacing:.18em;color:var(--gold);
+  opacity:0;transition:opacity .2s;
+}
+#cur.is-drag #cur-lbl{opacity:1}
+
+/* stage: full viewport, perspective container */
+#stage{
+  position:fixed;inset:0;
+  perspective:1400px;
+  perspective-origin:50% 50%;
+  overflow:hidden;
+}
+
+/* track: absolutely positioned, height = stage height
+   cards sit inside at their computed X positions */
+#track{
+  position:absolute;
+  top:0;bottom:0;
+  left:0;
+  width:1px; /* width is irrelevant — cards are abs positioned inside */
+  transform-style:preserve-3d;
+  will-change:transform;
+}
+
+/* card: absolute, centered vertically */
+.card{
+  position:absolute;
+  top:50%;
+  height:72vh;
+  border-radius:3px;
+  overflow:hidden;
+  transform-style:preserve-3d;
+  will-change:transform,opacity,filter;
+  cursor:none;
+  /* translateY(-50%) is set by JS along with translateZ + rotateY */
+}
+
+.card-img-wrap{
+  position:absolute;inset:-10%;
+  pointer-events:none;
+  will-change:transform;
+}
+.card-img-wrap img{
+  width:100%;height:100%;object-fit:cover;display:block;
+}
+
+.card-vignette{
+  position:absolute;inset:0;z-index:1;
+  background:
+    linear-gradient(to top,rgba(6,6,8,.95) 0%,rgba(6,6,8,.45) 38%,transparent 70%),
+    linear-gradient(to right,rgba(6,6,8,.25) 0%,transparent 35%,transparent 65%,rgba(6,6,8,.25) 100%);
+}
+
+.card-scan{
+  position:absolute;inset:0;z-index:2;pointer-events:none;
+  background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,.025) 2px,rgba(0,0,0,.025) 4px);
+  opacity:0;transition:opacity .7s;
+}
+.card.is-active .card-scan{opacity:1}
+
+.card-num{
+  position:absolute;top:50%;right:-.05em;
+  font-family:'Italiana',serif;
+  font-size:clamp(7rem,17vw,17rem);
+  line-height:1;color:transparent;
+  -webkit-text-stroke:1px rgba(234,230,223,.04);
+  pointer-events:none;z-index:2;
+  white-space:nowrap;
+  will-change:transform;
+  transition:-webkit-text-stroke .6s;
+}
+.card.is-active .card-num{
+  -webkit-text-stroke:1px rgba(184,168,138,.1);
+}
+
+.card-body{
+  position:absolute;bottom:0;left:0;right:0;
+  padding:2.5rem 3rem 3rem;z-index:3;
+}
+
+.card-tag{
+  font-size:.58rem;letter-spacing:.3em;color:var(--gold);
+  text-transform:uppercase;margin-bottom:1.1rem;
+  opacity:0;transform:translateY(12px);
+  transition:opacity .45s .06s,transform .45s .06s;
+}
+.card.is-active .card-tag{opacity:1;transform:translateY(0)}
+
+.card-title{
+  font-family:'Italiana',serif;
+  font-size:clamp(2.6rem,5.2vw,5rem);
+  font-weight:400;line-height:.93;letter-spacing:-.01em;
+  color:var(--ink);margin-bottom:1.6rem;
+  transform:translateY(7px);
+  transition:transform .65s .04s cubic-bezier(.16,1,.3,1);
+}
+.card.is-active .card-title{transform:translateY(0)}
+.card-title em{color:var(--gold);font-style:italic}
+
+.card-foot{
+  display:flex;align-items:center;gap:1.4rem;
+  opacity:0;transform:translateY(9px);
+  transition:opacity .45s .12s,transform .45s .12s;
+}
+.card.is-active .card-foot{opacity:1;transform:translateY(0)}
+.card-foot-lbl{font-size:.52rem;letter-spacing:.2em;color:var(--ink-mid);text-transform:uppercase}
+.card-foot-rule{width:1.8rem;height:1px;background:var(--ink-dim)}
+
+/* HUD */
+#hud-tl{position:fixed;top:0;left:0;padding:2.2rem 2.8rem;z-index:500;pointer-events:none}
+.hud-logo{font-family:'Italiana',serif;font-size:1.1rem;letter-spacing:.25em;text-transform:uppercase}
+.hud-sub{font-size:.52rem;letter-spacing:.22em;color:var(--ink-dim);margin-top:.3rem;text-transform:uppercase}
+
+#hud-tr{position:fixed;top:0;right:0;padding:2.2rem 2.8rem;z-index:500;pointer-events:none;text-align:right}
+.hud-proj-lbl{font-size:.48rem;letter-spacing:.25em;color:var(--ink-mid);text-transform:uppercase;margin-bottom:.35rem}
+#hud-count{
+  font-family:'Italiana',serif;font-size:2.1rem;font-weight:400;line-height:1;
+  transition:opacity .2s,transform .35s cubic-bezier(.16,1,.3,1);
+}
+#hud-count.flipping{opacity:0;transform:translateY(-7px)}
+
+#hud-bl{
+  position:fixed;bottom:0;left:0;padding:2.2rem 2.8rem;
+  z-index:500;display:flex;align-items:center;gap:.45rem;
+}
+.dot{
+  width:3px;height:3px;border-radius:2px;
+  background:var(--ink-dim);cursor:pointer;
+  transition:width .38s cubic-bezier(.16,1,.3,1),background .38s;
+}
+.dot.on{width:22px;background:var(--gold)}
+
+#hud-br{position:fixed;bottom:0;right:0;padding:2.2rem 2.8rem;z-index:500;pointer-events:none}
+#prog{width:110px;height:1px;background:var(--ink-dim);position:relative}
+#prog-bar{position:absolute;top:0;left:0;height:100%;background:var(--gold);transition:width .55s cubic-bezier(.16,1,.3,1)}
+
+#side-tag{
+  position:fixed;left:2.8rem;top:50%;
+  transform:translateY(-50%) rotate(180deg);
+  writing-mode:vertical-rl;
+  font-size:.48rem;letter-spacing:.28em;
+  color:var(--ink-dim);text-transform:uppercase;
+  z-index:500;pointer-events:none;
+}
+
+#hint{
+  position:fixed;left:50%;bottom:2.8rem;
+  transform:translateX(-50%);
+  z-index:500;pointer-events:none;
+  display:flex;align-items:center;gap:.75rem;
+  transition:opacity .7s;
+}
+#hint.gone{opacity:0;pointer-events:none}
+.hint-rule{width:2.2rem;height:1px;background:var(--ink-dim)}
+.hint-txt{font-size:.48rem;letter-spacing:.28em;color:var(--ink-mid);text-transform:uppercase}
+
+/* intro */
+#intro{
+  position:fixed;inset:0;z-index:8000;
+  background:var(--bg);
+  display:flex;align-items:center;justify-content:center;
+}
+#intro-word{
+  font-family:'Italiana',serif;
+  font-size:clamp(3.5rem,9vw,8rem);
+  letter-spacing:.08em;
+  opacity:0;
+  transform:translateY(20px);
+  transition:opacity .7s ease,transform .7s cubic-bezier(.16,1,.3,1);
+}
+
+@media(max-width:768px){
+  .card{height:66vh}
+  .card-body{padding:1.4rem 1.6rem 2rem}
+  #hud-tl,#hud-tr,#hud-bl,#hud-br{padding:1.4rem 1.6rem}
+  #side-tag{display:none}
+}
+@media(max-width:480px){
+  .card{height:60vh}
+  #hud-tr{display:none}
+}
+@media(prefers-reduced-motion:reduce){
+  *{transition:none!important}
+}
+</style>
+</head>
+<body>
+
+<div id="cur"><div id="cur-lbl">DRAG</div></div>
+
+<div id="hud-tl">
+  <div class="hud-logo">Atelier</div>
+  <div class="hud-sub">Selected Work 2024–25</div>
+</div>
+
+<div id="hud-tr">
+  <div class="hud-proj-lbl">Project</div>
+  <div id="hud-count">01&thinsp;<span style="color:var(--ink-dim);font-size:1.1rem">/ 06</span></div>
+</div>
+
+<div id="side-tag">Creative Direction &amp; Design</div>
+
+<div id="hud-bl">
+  <div class="dot on"  data-i="0"></div>
+  <div class="dot"     data-i="1"></div>
+  <div class="dot"     data-i="2"></div>
+  <div class="dot"     data-i="3"></div>
+  <div class="dot"     data-i="4"></div>
+  <div class="dot"     data-i="5"></div>
+</div>
+
+<div id="hud-br">
+  <div id="prog"><div id="prog-bar" style="width:0%"></div></div>
+</div>
+
+<div id="hint">
+  <div class="hint-rule"></div>
+  <span class="hint-txt">Drag to explore</span>
+  <div class="hint-rule"></div>
+</div>
+
+<div id="stage">
+  <div id="track">
+
+    <article class="card" data-idx="0">
+      <div class="card-img-wrap">
+        <img src="https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=1400&q=80&auto=format&fit=crop" alt="Forma Viva" loading="eager">
+      </div>
+      <div class="card-vignette"></div>
+      <div class="card-scan"></div>
+      <div class="card-num">01</div>
+      <div class="card-body">
+        <div class="card-tag">Brand Identity — 2025</div>
+        <h2 class="card-title">Forma<br><em>Viva</em></h2>
+        <div class="card-foot">
+          <span class="card-foot-lbl">Branding</span>
+          <div class="card-foot-rule"></div>
+          <span class="card-foot-lbl">Art Direction</span>
+          <div class="card-foot-rule"></div>
+          <span class="card-foot-lbl">Motion</span>
+        </div>
+      </div>
+    </article>
+
+    <article class="card" data-idx="1">
+      <div class="card-img-wrap">
+        <img src="https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=1400&q=80&auto=format&fit=crop" alt="Lume Digital" loading="eager">
+      </div>
+      <div class="card-vignette"></div>
+      <div class="card-scan"></div>
+      <div class="card-num">02</div>
+      <div class="card-body">
+        <div class="card-tag">Digital Experience — 2025</div>
+        <h2 class="card-title">Lume<br><em>Digital</em></h2>
+        <div class="card-foot">
+          <span class="card-foot-lbl">Web Design</span>
+          <div class="card-foot-rule"></div>
+          <span class="card-foot-lbl">UX Strategy</span>
+          <div class="card-foot-rule"></div>
+          <span class="card-foot-lbl">Dev</span>
+        </div>
+      </div>
+    </article>
+
+    <article class="card" data-idx="2">
+      <div class="card-img-wrap">
+        <img src="https://images.unsplash.com/photo-1486325212027-8081e485255e?w=1400&q=80&auto=format&fit=crop" alt="Raíz Studio" loading="eager">
+      </div>
+      <div class="card-vignette"></div>
+      <div class="card-scan"></div>
+      <div class="card-num">03</div>
+      <div class="card-body">
+        <div class="card-tag">Architecture — 2024</div>
+        <h2 class="card-title">Raíz<br><em>Studio</em></h2>
+        <div class="card-foot">
+          <span class="card-foot-lbl">Editorial</span>
+          <div class="card-foot-rule"></div>
+          <span class="card-foot-lbl">Print</span>
+          <div class="card-foot-rule"></div>
+          <span class="card-foot-lbl">Spatial</span>
+        </div>
+      </div>
+    </article>
+
+    <article class="card" data-idx="3">
+      <div class="card-img-wrap">
+        <img src="https://images.unsplash.com/photo-1549490349-8643362247b5?w=1400&q=80&auto=format&fit=crop" alt="Orión Film" loading="lazy">
+      </div>
+      <div class="card-vignette"></div>
+      <div class="card-scan"></div>
+      <div class="card-num">04</div>
+      <div class="card-body">
+        <div class="card-tag">Film & Motion — 2024</div>
+        <h2 class="card-title">Orión<br><em>Film Co.</em></h2>
+        <div class="card-foot">
+          <span class="card-foot-lbl">Campaign</span>
+          <div class="card-foot-rule"></div>
+          <span class="card-foot-lbl">Direction</span>
+          <div class="card-foot-rule"></div>
+          <span class="card-foot-lbl">Post</span>
+        </div>
+      </div>
+    </article>
+
+    <article class="card" data-idx="4">
+      <div class="card-img-wrap">
+        <img src="https://images.unsplash.com/photo-1501854140801-50d01698950b?w=1400&q=80&auto=format&fit=crop" alt="Umbral Reserve" loading="lazy">
+      </div>
+      <div class="card-vignette"></div>
+      <div class="card-scan"></div>
+      <div class="card-num">05</div>
+      <div class="card-body">
+        <div class="card-tag">Nature & Brand — 2024</div>
+        <h2 class="card-title">Umbral<br><em>Reserve</em></h2>
+        <div class="card-foot">
+          <span class="card-foot-lbl">Packaging</span>
+          <div class="card-foot-rule"></div>
+          <span class="card-foot-lbl">Identity</span>
+          <div class="card-foot-rule"></div>
+          <span class="card-foot-lbl">Campaign</span>
+        </div>
+      </div>
+    </article>
+
+    <article class="card" data-idx="5">
+      <div class="card-img-wrap">
+        <img src="https://images.unsplash.com/photo-1614850715649-1d0106293bd1?w=1400&q=80&auto=format&fit=crop" alt="Nox Collective" loading="lazy">
+      </div>
+      <div class="card-vignette"></div>
+      <div class="card-scan"></div>
+      <div class="card-num">06</div>
+      <div class="card-body">
+        <div class="card-tag">Music & Culture — 2024</div>
+        <h2 class="card-title">Nox<br><em>Collective</em></h2>
+        <div class="card-foot">
+          <span class="card-foot-lbl">Visual ID</span>
+          <div class="card-foot-rule"></div>
+          <span class="card-foot-lbl">Merch</span>
+          <div class="card-foot-rule"></div>
+          <span class="card-foot-lbl">Live</span>
+        </div>
+      </div>
+    </article>
+
+  </div>
+</div>
+
+<div id="intro"><div id="intro-word">Atelier</div></div>
+
+<script>
+(function(){
+'use strict';
+
+/* ── refs ── */
+const stage    = document.getElementById('stage');
+const track    = document.getElementById('track');
+const cards    = [...document.querySelectorAll('.card')];
+const dots     = [...document.querySelectorAll('.dot')];
+const cur      = document.getElementById('cur');
+const hintEl   = document.getElementById('hint');
+const countEl  = document.getElementById('hud-count');
+const progBar  = document.getElementById('prog-bar');
+const introEl  = document.getElementById('intro');
+const introWd  = document.getElementById('intro-word');
+const N        = cards.length;
+
+/* ── layout constants — computed once, refreshed on resize ── */
+let CARD_W, CARD_GAP, STEP;
+
+function measureLayout(){
+  /* card width from CSS: 58vw on desktop, adapt on mobile */
+  const vw = window.innerWidth;
+  CARD_W  = vw <= 480 ? vw * .88 : vw <= 768 ? vw * .84 : vw * .58;
+  CARD_GAP = vw <= 768 ? vw * .04 : vw * .045;
+  STEP     = CARD_W + CARD_GAP * 2; /* center-to-center distance */
+
+  /* Apply card width & height to each card element */
+  const vh = window.innerHeight;
+  const cardH = vw <= 480 ? vh*.60 : vw <= 768 ? vh*.66 : vh*.72;
+
+  cards.forEach((c, i) => {
+    c.style.width  = CARD_W + 'px';
+    c.style.height = cardH  + 'px';
+    /* X position: centered on viewport, then offset by index */
+    /* card[0] center = vw/2, card[i] center = vw/2 + i*STEP */
+    c.style.left   = (vw/2 - CARD_W/2 + i * STEP) + 'px';
+    /* vertical center via top:50% + translateY handled in JS */
+  });
+}
+
+/* ── physics state ── */
+let posX    = 0;   /* current track.translateX offset (negative to go right) */
+let velX    = 0;
+let targetX = 0;
+let isDrag  = false;
+let isSnap  = false;
+
+/* pointer tracking */
+let pxA = 0, pxB = 0, ptA = 0, ptB = 0;
+let touchId = null;
+let hinted  = false;
+let activeIdx = 0;
+
+const FRICTION   = 0.915;
+const SNAP_LERP  = 0.11;
+const SNAP_EPS   = 0.4;
+const RUBBER     = 0.20;
+const MAX_VEL    = 60;
+
+/* ── snap target for index i ──
+   We want card[i] centered in viewport.
+   card[i] natural center (no track offset) = vw/2 + i*STEP
+   So trackX = -(i*STEP)  to shift it back to vw/2            */
+function snapXFor(i){ return -(i * STEP); }
+
+function edgeLimits(){
+  const slack = window.innerWidth * .12;
+  return { minX: snapXFor(N-1) - slack, maxX: snapXFor(0) + slack };
+}
+
+/* nearest card index given current posX */
+function nearestIdx(){
+  /* card[i] center in viewport = vw/2 + i*STEP + posX */
+  const vw2 = window.innerWidth / 2;
+  let best = 0, bestD = Infinity;
+  for(let i = 0; i < N; i++){
+    const cx = vw2 + i*STEP + posX;
+    const d  = Math.abs(cx - vw2);
+    if(d < bestD){ bestD = d; best = i; }
+  }
+  return best;
+}
+
+/* ── apply track offset ── */
+function applyTrack(){
+  track.style.transform = `translateX(${posX}px)`;
+}
+
+/* ── 3D visual update — runs every frame ── */
+const MAX_RY    = 26;
+const MAX_TZ    = -300;
+const MIN_SC    = 0.80;
+const MIN_OP    = 0.25;
+const PAR_IMG   = 0.16;  /* image parallax ratio */
+const PAR_NUM   = 0.055; /* number watermark parallax */
+
+function updateVisuals(){
+  const vw2 = window.innerWidth / 2;
+
+  cards.forEach((card, i) => {
+    /* Center of card[i] in viewport coords */
+    const cx  = vw2 + i * STEP + posX;
+    const dx  = cx - vw2;                        /* signed px from center */
+    const t   = Math.min(Math.abs(dx) / (window.innerWidth * 0.52), 1);
+
+    const tz    = t * MAX_TZ;
+    const rotY  = -Math.sign(dx) * t * MAX_RY;
+    const sc    = 1 - t * (1 - MIN_SC);
+    const op    = 1 - t * (1 - MIN_OP);
+    const bl    = t * 2.5;
+
+    /* Full transform: center vertically + 3D effects */
+    card.style.transform = `translateY(-50%) translateZ(${tz}px) rotateY(${rotY}deg) scale(${sc})`;
+    card.style.opacity   = op;
+    card.style.filter    = bl > .3 ? `blur(${bl.toFixed(1)}px)` : '';
+
+    /* Parallax layers */
+    const imgWrap = card.querySelector('.card-img-wrap');
+    const numEl   = card.querySelector('.card-num');
+    if(imgWrap) imgWrap.style.transform = `translateX(${dx * PAR_IMG}px)`;
+    if(numEl){
+      /* Number watermark: translateY(-50%) preserved + horizontal shift */
+      numEl.style.transform = `translateY(-50%) translateX(${-dx * PAR_NUM}px)`;
+    }
+
+    /* active class */
+    const active = (i === activeIdx);
+    card.classList.toggle('is-active', active);
+  });
+}
+
+/* ── HUD ── */
+function setActive(idx){
+  activeIdx = idx;
+  dots.forEach((d, i) => d.classList.toggle('on', i === idx));
+  progBar.style.width = `${(idx / (N-1)) * 100}%`;
+
+  /* counter flip */
+  countEl.classList.add('flipping');
+  setTimeout(() => {
+    const n = String(idx+1).padStart(2,'0');
+    const t = String(N).padStart(2,'0');
+    countEl.innerHTML = `${n}&thinsp;<span style="color:var(--ink-dim);font-size:1.1rem">/ ${t}</span>`;
+    countEl.classList.remove('flipping');
+  }, 180);
+}
+
+/* ── snap ── */
+function snapTo(idx, instant){
+  idx = Math.max(0, Math.min(N-1, idx));
+  targetX = snapXFor(idx);
+  velX    = 0;
+  isSnap  = !instant;
+  isDrag  = false;
+  setActive(idx);
+  if(instant){
+    posX   = targetX;
+    isSnap = false;
+    applyTrack();
+    updateVisuals();
+  }
+}
+
+/* ── animation loop ── */
+function tick(){
+  if(!isDrag){
+    if(isSnap){
+      const d = targetX - posX;
+      if(Math.abs(d) < SNAP_EPS){
+        posX   = targetX;
+        isSnap = false;
+        velX   = 0;
+      } else {
+        posX += d * SNAP_LERP;
+      }
+    } else {
+      /* freewheel */
+      const { minX, maxX } = edgeLimits();
+      if(posX < minX) velX += (minX - posX) * RUBBER;
+      if(posX > maxX) velX += (maxX - posX) * RUBBER;
+      velX *= FRICTION;
+      posX += velX;
+
+      if(Math.abs(velX) < 0.45){
+        velX = 0;
+        snapTo(nearestIdx());
+      } else {
+        const ni = nearestIdx();
+        if(ni !== activeIdx) setActive(ni);
+      }
+    }
+    applyTrack();
+  }
+  updateVisuals();
+  requestAnimationFrame(tick);
+}
+
+/* ── pointer events ── */
+function pDown(e){
+  if(e.touches && e.touches.length > 1) return;
+  const p = e.touches ? e.touches[0] : e;
+  isDrag = true; isSnap = false; velX = 0;
+  pxA = pxB = p.clientX;
+  ptA = ptB = performance.now();
+  touchId = e.touches ? p.identifier : null;
+  cur.classList.add('is-drag');
+  if(!hinted){ hinted = true; hintEl.classList.add('gone'); }
+}
+
+function pMove(e){
+  if(!isDrag) return;
+  const p = e.touches
+    ? ([...e.changedTouches].find(t => t.identifier === touchId) || e.touches[0])
+    : e;
+  const now = performance.now();
+  const dx  = p.clientX - pxB;
+
+  const { minX, maxX } = edgeLimits();
+  let nx = posX + dx;
+  if(nx < minX) nx = minX + (nx - minX) * 0.22;
+  if(nx > maxX) nx = maxX + (nx - maxX) * 0.22;
+
+  posX = nx;
+  pxA = pxB; ptA = ptB;
+  pxB = p.clientX; ptB = now;
+
+  applyTrack();
+  if(e.cancelable) e.preventDefault();
+}
+
+function pUp(){
+  if(!isDrag) return;
+  isDrag = false;
+  cur.classList.remove('is-drag');
+
+  const dt  = Math.max(ptB - ptA, 8);
+  const raw = (pxB - pxA) / dt * 16;
+  velX = Math.max(-MAX_VEL, Math.min(MAX_VEL, raw));
+
+  if(Math.abs(velX) < 5) snapTo(nearestIdx());
+  else isSnap = false;
+}
+
+stage.addEventListener('mousedown',  pDown, {passive:true});
+window.addEventListener('mousemove', pMove, {passive:false});
+window.addEventListener('mouseup',   pUp,   {passive:true});
+stage.addEventListener('touchstart', pDown, {passive:true});
+window.addEventListener('touchmove', pMove, {passive:false});
+window.addEventListener('touchend',  pUp,   {passive:true});
+
+/* cursor smoothing */
+let curLX = window.innerWidth/2, curLY = window.innerHeight/2;
+let curRX = curLX, curRY = curLY;
+window.addEventListener('mousemove', e => { curRX = e.clientX; curRY = e.clientY; }, {passive:true});
+(function cursorLoop(){
+  curLX += (curRX - curLX) * .13;
+  curLY += (curRY - curLY) * .13;
+  cur.style.left = curLX + 'px';
+  cur.style.top  = curLY + 'px';
+  requestAnimationFrame(cursorLoop);
+})();
+
+/* keyboard */
+document.addEventListener('keydown', e => {
+  if(e.key === 'ArrowRight' || e.key === 'ArrowDown') snapTo(activeIdx + 1);
+  if(e.key === 'ArrowLeft'  || e.key === 'ArrowUp')   snapTo(activeIdx - 1);
+});
+
+/* wheel */
+let wLast = 0;
+window.addEventListener('wheel', e => {
+  const now = Date.now();
+  if(now - wLast < 550) return;
+  wLast = now;
+  if(e.deltaX > 0 || e.deltaY > 0) snapTo(activeIdx + 1);
+  else snapTo(activeIdx - 1);
+}, {passive:true});
+
+/* dots */
+dots.forEach(d => d.addEventListener('click', () => snapTo(+d.dataset.i)));
+
+/* resize */
+let resizeT;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeT);
+  resizeT = setTimeout(() => { measureLayout(); snapTo(activeIdx, true); }, 120);
+});
+
+/* ── intro animation ── */
+function playIntro(){
+  introWd.style.opacity = '1';
+  introWd.style.transform = 'translateY(0)';
+  setTimeout(() => {
+    introWd.style.opacity   = '0';
+    introWd.style.transform = 'translateY(-30px)';
+    setTimeout(() => {
+      introEl.style.transition = 'opacity .55s ease';
+      introEl.style.opacity    = '0';
+      setTimeout(() => introEl.remove(), 580);
+    }, 380);
+  }, 850);
+}
+
+/* ── init ── */
+function init(){
+  measureLayout();
+
+  /* set initial counter text without flip animation */
+  countEl.innerHTML = `01&thinsp;<span style="color:var(--ink-dim);font-size:1.1rem">/ ${String(N).padStart(2,'0')}</span>`;
+
+  /* place track at card 0 centered — instant, no animation */
+  snapTo(0, true);
+
+  /* cards start invisible, fade in after intro */
+  cards.forEach(c => { c.style.opacity = '0'; });
+
+  requestAnimationFrame(tick);
+
+  /* intro sequence */
+  setTimeout(() => {
+    playIntro();
+    /* reveal cards as intro fades */
+    setTimeout(() => {
+      cards.forEach((c, i) => {
+        setTimeout(() => {
+          c.style.transition = 'opacity .6s ease';
+          /* re-apply visual update will override, but opacity is needed for first frame */
+          updateVisuals();
+        }, i * 60);
+      });
+    }, 600);
+  }, 80);
+}
+
+init();
+
+})();
+</script>
+</body>
+</html>
